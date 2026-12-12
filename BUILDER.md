@@ -272,10 +272,18 @@ such as the panel roster live in that repo's own CONTRIBUTING.)
    Cancelled or stale is not green, *stale* being a
    superseded head's check, which a head-scoped rollup never shows. Skipped
    or neutral is green, those being deliberate "passed / not applicable"
-   conclusions. No checks configured is green — the third ruled case, not an
-   argued exception, so the request goes out at once with no evidence owed;
-   that never covers nothing-answered-yet, and the machine partitions alike,
-   admitting the ask on `SUCCESS` and `NONE` (#236). The costs behind the
+   conclusions. Under `ci=push`, no checks configured is green — the third
+   ruled case, not an argued exception, so the request goes out at once
+   with no evidence owed; that never covers nothing-answered-yet, and the
+   machine partitions alike, admitting the ask on `SUCCESS` and `NONE`
+   (#236). Under `ci=ready` it is not green at once. Green there means
+   every workflow the default branch runs on pull requests ran since the
+   ready moment and passed. Only skipped jobs, or a workflow that has not
+   reported, is never green: CI exists and has not run. A repository with
+   no PR CI at all is pending for 15 minutes from the ready moment, then
+   reads as no CI and proceeds as it would without CI, while the machine
+   warns that the repository is missing PR CI — a repository on
+   `ci=ready` is expected to run it (#645). The costs behind the
    line are asymmetric: a false green spends a three-reviewer round, a false
    red one author session. What the machine drops from the rollup before
    grading is crew's to describe.
@@ -351,6 +359,17 @@ the head answer, then request, step 1's precondition and not a second one.
 Waiting there is compliance — again the request's wait, not the
 declaration's — and `blocker:unrequested` does not fire while a head's
 checks are pending or red (#236).
+
+**Where the repository runs CI on ready (`ci=ready` in its
+`.github/labels.conf`), push only to a draft.** CI runs when the PR is
+opened ready, reopened or marked ready, and never on a push, so CI runs
+on exactly the head the panel reviews. A push to a ready PR, a red run on
+its ready head, and a round that closes without full approval each return
+it to draft; you mark it ready again when the work is done, and that is
+what runs CI on the new head. To retry a failure that is not your code's,
+mark the head ready again rather than rerunning the old run. Green there
+means CI ran on the ready head and passed: the draft run's skipped jobs
+are not a pass (#645).
 
 ## The round cap
 

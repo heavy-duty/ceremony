@@ -77,6 +77,11 @@ merge_gate_decide() { # facts in env → stdout "MERGE|REFUSE<TAB>setting<TAB>me
   # DRAFT      true | false
   # HEAD_SHA   the pull request's head now
   # APPROVED_SHA  the head the maintainer judged; required — empty refuses
+  # CI_AT_HEAD    "pass", or why CI at HEAD_SHA is not mergeable; the
+  #            command grades it at the head it answers for (#645). The
+  #            label says what the sweep saw; this says what is true now,
+  #            and nothing else stands between the press and the merge.
+  #            Unset refuses: an ungraded head is not a mergeable one.
   # The order is the order a reader asks: who, may they, is it still the
   # thing they judged.
   local setting method
@@ -100,6 +105,8 @@ merge_gate_decide() { # facts in env → stdout "MERGE|REFUSE<TAB>setting<TAB>me
     refuse "the merge-approved names no head: an approval must say which head it judged"
   elif [ "$APPROVED_SHA" != "${HEAD_SHA-}" ]; then
     refuse "the maintainer approved $APPROVED_SHA but the head is now ${HEAD_SHA:-unknown}: judge the new head"
+  elif [ "${CI_AT_HEAD-}" != pass ]; then
+    refuse "CI at ${HEAD_SHA:-the head} is not mergeable: ${CI_AT_HEAD:-it was not graded}"
   else
     printf 'MERGE\t%s\t%s\t%s\n' "$setting" "$method" "merge-approved by ${SENDER} under $setting=$method"
   fi

@@ -145,6 +145,12 @@ scope:labels:
           - actions/ci-rerun/**
           - .github/workflows/ci-rerun.yml
           - test/ci-rerun.test.sh
+          # CI on ready (#645): the draft conversions are board machinery, a
+          # sibling of the rerun servicing — they grade nothing and fail no PR
+          - actions/ready-gate/**
+          - lib/ready-gate.sh
+          - lib/ready-ci.sh
+          - test/ready-gate.test.sh
           # shared by both reconcilers; lib/** keeps scope:release-flow too,
           # and a mixed file honestly wears both labels (#267 D4, #302 D1)
           - lib/read.sh

@@ -10,7 +10,8 @@ set -euo pipefail
 # `merge`, with the method printed. Ceremony states the gate; the engine
 # presses — this command reads, it never merges.
 #
-# Token in, nothing else: the pull request through the API with GH_TOKEN,
+# Token in, nothing else: the pull request and CI at its head through the
+# API with GH_TOKEN,
 # .github/labels.conf from the checked-out default branch (LABELS_CONF
 # overrides the path). --head is the head sha the maintainer judged, and it
 # is required: an approval names what it approves, and a push since refuses,
@@ -29,6 +30,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../lib/merge-gate.sh"
 # shellcheck source=lib/read.sh
 . "$HERE/../lib/read.sh"
+# shellcheck source=lib/ready-gate.sh
+. "$HERE/../lib/ready-gate.sh"
+# shellcheck source=lib/ready-ci.sh
+. "$HERE/../lib/ready-ci.sh"
+# shellcheck source=lib/checks.sh
+. "$HERE/../lib/checks.sh"
 
 nope() {
   printf 'ceremony-merge-gate: %s\n' "$*" >&2
@@ -62,6 +69,7 @@ case "$format" in
 esac
 
 conf_merge_settings "${LABELS_CONF:-.github/labels.conf}" || nope "cannot read the merge settings"
+CI_MODE="$(conf_ci "${LABELS_CONF:-.github/labels.conf}")" || nope "cannot read the ci= setting"
 
 pull=""
 guarded_read pull gh api "repos/$repo/pulls/$pr" ||
@@ -74,7 +82,64 @@ facts="$(jq -er '
 IFS=$'\t' read -r PR_STATE DRAFT HEAD_SHA <<<"$facts"
 LABELS="$(jq -r '.labels[]?.name' <<<"$pull")"
 SENDER="$sender" APPROVED_SHA="$approved"
-export PR_STATE DRAFT HEAD_SHA LABELS SENDER APPROVED_SHA
+
+# CI at the head the gate answers for, graded now (#645): the sweep's label
+# can be older than a rerun or a status that went red since, and no branch
+# protection stands behind the press. Under ci=ready, lib/ready-ci.sh's
+# suite grade (green, or no CI after the grace); under ci=push, the check
+# rollup lib/checks.sh grades for the sweep (SUCCESS or no checks), with the
+# housekeeping caller's own runs dropped and its guards kept. Read only for
+# an open, non-draft pull request at the judged head; an unread grade is no
+# verdict.
+CI_AT_HEAD=""
+if [ "$PR_STATE" = open ] && [ "$DRAFT" = false ] && [ "$HEAD_SHA" = "$approved" ]; then
+  if [ "$CI_MODE" = ready ]; then
+    ci_payload=""
+    guarded_read ci_payload gh api graphql -f query="$READY_CI_QUERY" \
+      -F owner="${repo%%/*}" -F name="${repo#*/}" -F number="$pr" ||
+      nope "cannot read the check suites of #$pr: $(read_failure_reason "$READ_FAILURE_STDERR")"
+    word="$(READY_CI_MAINTAINERS="${MAINTAINERS[*]-}" ready_ci_word "$HEAD_SHA" "${NOW_EPOCH:-$(date +%s)}" <<<"$ci_payload")"
+    [ "$word" != waived ] ||
+      echo "ceremony-merge-gate: warning: #$pr: a covered workflow never reported at $HEAD_SHA; a maintainer's ci:waived lets it through" >&2
+    if ready_ci_mergeable "$word"; then CI_AT_HEAD=pass; else CI_AT_HEAD="ci=ready grades it $word"; fi
+  else
+    # ci=push: the check rollup, read as lib/checks.sh reads it for the
+    # sweep, with the same rulings the suite grade applies (#645): a rollup
+    # whose graded entries all skipped ran nothing and refuses; a check
+    # waiting on approval holds; no checks at all waits READY_CI_GRACE_SECONDS
+    # from the pull request's last update, then passes with a warning.
+    rollup=""
+    guarded_read rollup gh pr view "$pr" -R "$repo" --json statusCheckRollup,updatedAt ||
+      nope "cannot read the checks of #$pr: $(read_failure_reason "$READ_FAILURE_STDERR")"
+    self="${SELF_WORKFLOW:-housekeeping}" graded="${SELF_GRADED-refs-not-closing release-label}"
+    state="$(SELF_WORKFLOW="$self" SELF_GRADED="$graded" checks_state <<<"$rollup" 2>/dev/null)" ||
+      nope "the checks of #$pr read back unparseable"
+    outcomes="$(jq -r --arg self "$self" --arg graded "$graded" '
+      [ (.statusCheckRollup // [])[]
+        | select((.workflowName // "") != $self
+                 or ((.name // .context // "") as $n | $graded | split(" ") | index($n) != null))
+        | ((.conclusion // .state // "") | ascii_upcase) ] | unique | join(" ")' <<<"$rollup" 2>/dev/null)" ||
+      nope "the checks of #$pr read back unparseable"
+    case "$state" in
+      UNREADABLE) nope "the checks of #$pr read back without a rollup" ;;
+      SUCCESS)
+        if [[ " $outcomes " == *" SUCCESS "* ]]; then CI_AT_HEAD=pass
+        else CI_AT_HEAD="every check at the head skipped: nothing ran"; fi ;;
+      NONE)
+        updated="$(jq -r '.updatedAt // empty | fromdateiso8601' <<<"$rollup" 2>/dev/null || true)"
+        if [ -n "$updated" ] && [ $(( ${NOW_EPOCH:-$(date +%s)} - updated )) -ge "$READY_CI_GRACE_SECONDS" ]; then
+          echo "ceremony-merge-gate: warning: #$pr has no checks at all at $HEAD_SHA; passing as no CI after ${READY_CI_GRACE_SECONDS}s" >&2
+          CI_AT_HEAD=pass
+        else
+          CI_AT_HEAD="no checks have reported yet (held ${READY_CI_GRACE_SECONDS}s from the pull request's last update)"
+        fi ;;
+      *)
+        if [[ " $outcomes " == *" ACTION_REQUIRED "* ]]; then CI_AT_HEAD="a check is waiting on approval"
+        else CI_AT_HEAD="its checks are $state"; fi ;;
+    esac
+  fi
+fi
+export PR_STATE DRAFT HEAD_SHA LABELS SENDER APPROVED_SHA CI_AT_HEAD
 
 IFS=$'\t' read -r verdict setting method reason < <(merge_gate_decide)
 verdict="$(tr '[:upper:]' '[:lower:]' <<<"$verdict")"

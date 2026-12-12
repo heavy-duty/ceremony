@@ -157,7 +157,8 @@ MIGRATIONS=(
   "0.7.8|The guarded scaffold — ceremony owns a block, you own the rest|.github/pull_request_template.md gains a ceremony-owned block, read from the pin's docs/SCAFFOLDED.txt, and docs-sync --check goes RED until it is there. Run docs-sync --fix from the repo root and commit that file alongside .ceremony/ in the SAME PR that moves the ref — split them and the default branch is red in between. Where the template already exists, --fix appends the block and leaves your own content alone.|step_0_7_8_guarded_scaffold"
   "0.7.9|Release tracks: several version lines in one repository|release.yml gains two optional inputs, path and tag-prefix, and the four version guards gain an optional path. Their defaults are the repository's one track, so a caller valid below this tag is valid at it unchanged; a repository that releases several apps adds one caller per track by hand, as the guide describes.|step_0_7_9_release_tracks"
   "0.7.14|Housekeeping caller|THE FOUR BOOKKEEPING CALLERS BECOME ONE. Add .github/workflows/housekeeping.yml from the guide's stub, carrying each old caller's with: inputs, permissions block, cron and the refs guard's runs-on, and DELETE labels.yml, labels-sweep.yml, ci-rerun.yml and refs-guard.yml in the same PR. Keep both halves together: the old callers beside the new one double every run and every sweep.|step_0_7_14_housekeeping"
-  "0.8.0|Engine tools: the driver and ceremony-maintain|The engine tools arrive, and every one is opt-in. .github/labels.conf gains driver=crew or driver=actions (no line means actions, the only behaviour below this tag) and planning=crew; under driver=crew the Actions sweep and rerun service stand down unless dispatched by hand, and crew's engine runs bin/ceremony-maintain instead, so switch only once the engine drives this repository. Where .github/labels.conf already names driver=crew at this crossing, the step moves the tree to the driver=crew layout: housekeeping.yml becomes the guide's driver=crew stub, the sweep caller's auto_merge and auto_merge_release inputs move into labels.conf, the refs guard job moves into ci.yml, and ci.yml gains the release-trigger job unless a workflow already runs it. ceremony-maintain reads the merge policy from .github/labels.conf, auto_merge= and auto_merge_release= (each off, merge, squash or rebase; default off): a repository moving to the driver=crew caller moves its sweep caller's auto_merge and auto_merge_release inputs there, or it stops auto-merging. The release guard arrives: housekeeping.yml gains an optional release-label job, added by hand from the guide's stub in a driver=actions repository, while crew's engine posts the same check for driver=crew; .github/labels.conf gains four optional settings, version_file= (default VERSION, space-separated paths for release tracks), maintainer=, maintainer_merge= and maintainer_merge_release= (each off, merge, squash or rebase; default off). Require release-label in branch protection only once something posts it, or every PR waits on it forever. MAINTAINER.md joins the vendored set, and .ceremony/ is short a file until the mirror is re-synced. Every new labels.conf line is a parse failure on an earlier pin and the whole label board goes down, so never move backwards across this tag with one written.|step_0_8_0_engine_tools"
+  "0.8.0|Engine tools: the driver and ceremony-maintain|The engine tools arrive, and every one is opt-in. .github/labels.conf gains driver=crew or driver=actions (no line means actions, the only behaviour below this tag) and planning=crew; under driver=crew the Actions sweep and rerun service stand down unless dispatched by hand, and crew's engine runs bin/ceremony-maintain instead, so switch only once the engine drives this repository. Where .github/labels.conf already names driver=crew at this crossing, the step moves the tree to the driver=crew layout: housekeeping.yml becomes the guide's driver=crew stub, the sweep caller's auto_merge and auto_merge_release inputs move into labels.conf, the refs guard job moves into ci.yml, and ci.yml gains the release-trigger job unless a workflow already runs it. ceremony-maintain reads the merge policy from .github/labels.conf, auto_merge= and auto_merge_release= (each off, merge, squash or rebase; default off): a repository moving to the driver=crew caller moves its sweep caller's auto_merge and auto_merge_release inputs there, or it stops auto-merging. The release guard arrives: housekeeping.yml gains an optional release-label job, added by hand from the guide's stub in a driver=actions repository, while crew's engine posts the same check for driver=crew; .github/labels.conf gains four optional settings, version_file= (default VERSION, space-separated paths for release tracks), maintainer=, maintainer_merge= and maintainer_merge_release= (each off, merge, squash or rebase; default off). The sweep and crew's engine grade release-label as a verdict about the PR, so make sure one driver posts it; no branch protection is used. MAINTAINER.md joins the vendored set, and .ceremony/ is short a file until the mirror is re-synced. Every new labels.conf line is a parse failure on an earlier pin and the whole label board goes down, so never move backwards across this tag with one written.|step_0_8_0_engine_tools"
+  "0.8.1|CI on ready|CI on ready arrives, opt-in: .github/labels.conf gains ci=ready (no line means ci=push, CI on every push as before). Under ci=ready the test and guard workflows run on opened, reopened and ready_for_review only, and a push to a ready pull request, a red run on its ready head or a round that closes without full approval returns it to draft. The sweep is the merge gate (no branch protection is assumed): under ci=ready it reads needs-human and auto-merges only once CI ran at the ready head and passed, never reads an all-skipped head as green, and holds a head with no CI at all for 15 minutes, then lets it proceed with a warning that the repository runs no PR CI. Opting in is one hand PR at this tag or later: the ci= line, three edits to each test and guard workflow, and the housekeeping caller's workflow_run trigger and ready-gate job. ci= is a parse failure on an earlier pin and the whole label board goes down, so never move backwards across this tag with it written.|step_0_8_1_ci_on_ready"
 )
 
 die() {
@@ -1716,6 +1717,21 @@ step_0_7_9_release_tracks() {
   )
 }
 
+# --- 0.8.1: CI on ready, a crossing that asks the tree for nothing ---------
+#
+# 0.7.9's class (#645). Every part of CI on ready is behind ci=ready in
+# .github/labels.conf, and that line is a parse failure below this tag, so no
+# healthy tree crossing it carries the line: a tree valid at 0.8.0 is valid at
+# 0.8.1 unchanged. Opting in is a deliberate hand PR the guide describes.
+step_0_8_1_ci_on_ready() {
+  step_plan+=(
+    "    no edit to this tree: $first_crossed asks it for nothing. CI on ready is"
+    "    opt-in behind ci=ready in .github/labels.conf, a line no tree below this"
+    "    tag can carry. $GUIDE_NAME § \"CI on ready\" describes the one hand PR"
+    "    that opts in. So this run is the refs and the mirror."
+  )
+}
+
 # --- 0.7.14: the one housekeeping caller ------------------------------------
 #
 # Four caller files become one (#644): labels.yml, labels-sweep.yml,
@@ -2704,7 +2720,7 @@ step_0_8_0_driver_crew() {
   fi
   [ "${#ci_plan[@]}" -eq 0 ] || step_plan+=("${ci_plan[@]}")
   if [ -n "${has[refs-not-closing]:-}" ]; then
-    step_plan+=("    Branch protection keeps requiring refs-not-closing: the check name is unchanged.")
+    step_plan+=("    The refs-not-closing check name is unchanged, so the sweep and crew's engine keep grading it.")
   fi
 }
 
