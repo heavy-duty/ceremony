@@ -1,4 +1,5 @@
 # category: test
+# tested-tree: merge-ref
 name: CI
 
 on:
@@ -10,12 +11,61 @@ permissions:
   contents: read
 
 jobs:
+  # No duplicate test CI after a merge (#645): each tied job records, after
+  # its checkout, the merge ref's tree it tested; on a push to main this job
+  # answers whether one successful run of the merged pull request recorded
+  # this exact tree in every tied job (the line `# tested-tree: merge-ref`
+  # above opts this workflow in). Every
+  # doubt answers no, and the job never fails the run. The root jobs below
+  # (tested-tree is their only need) skip on a duplicate push; `!cancelled()`
+  # keeps them running when this job fails, because a failed prerequisite
+  # would otherwise skip them. Never give `!cancelled()` to a job with other
+  # needs: it would run past a failed one.
+  tested-tree:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read        # the tree, and this workflow's category line
+      actions: read         # the tested-tree artifacts and their runs
+      pull-requests: read   # the merged pull request behind a push
+    outputs:
+      duplicate: ${{ steps.tree.outputs.duplicate || steps.present.outputs.duplicate }}
+    steps:
+      # The base branch's copy of the answering action, never the pull
+      # request's. (The record steps run the pull request's copy, as they run
+      # its code; the pull request can edit this file too; the guide says so.)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: ceremony-base
+      # Until the base carries the action (the pull request that adds it),
+      # answer no in a step of its own, so the check run is green, not red.
+      - id: present
+        env:
+          ACTION: ceremony-base/actions/tested-tree/action.yml
+        run: |
+          if [ -f "$ACTION" ]; then
+            echo "present=yes" >>"$GITHUB_OUTPUT"
+          else
+            echo "duplicate=false" >>"$GITHUB_OUTPUT"
+            echo "tested-tree: the base branch has no actions/tested-tree yet — duplicate=false"
+          fi
+      - id: tree
+        if: steps.present.outputs.present == 'yes'
+        uses: ./ceremony-base/actions/tested-tree
+
   test:
+    needs: tested-tree
+    if: ${{ !cancelled() && needs.tested-tree.outputs.duplicate != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+      # The tree this job tested, recorded for the merge to compare (#645).
+      - uses: ./actions/tested-tree
+        with:
+          record: "true"
       - name: Shellcheck
         run: bash .github/scripts/shellcheck-all.sh
       - name: Install actionlint
@@ -95,6 +145,8 @@ jobs:
   # eviction note — the file backend hardcodes the VERSION name, so a
   # scratch write would SHADOW the real file, not sit beside it.
   self-guards:
+    needs: tested-tree
+    if: ${{ !cancelled() && needs.tested-tree.outputs.duplicate != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -103,6 +155,10 @@ jobs:
           # shallow checkout cannot resolve it, and in CI that is a hard
           # failure, not a skip (the action's description).
           fetch-depth: 0
+      # The tree this job tested, recorded for the merge to compare (#645).
+      - uses: ./actions/tested-tree
+        with:
+          record: "true"
       - uses: ./actions/changelog-armed
       - uses: ./actions/changelog-monotonic
       - uses: ./actions/changelog-assembled
@@ -135,9 +191,15 @@ jobs:
   # version source, so it is immune to the VERSION-shadowing problem that
   # evicted the other two.)
   action-exercise:
+    needs: tested-tree
+    if: ${{ !cancelled() && needs.tested-tree.outputs.duplicate != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The tree this job tested, recorded for the merge to compare (#645).
+      - uses: ./actions/tested-tree
+        with:
+          record: "true"
       - name: Construct a scratch history for the monotonic guard
         # The monotonic guard's input is a DIFF, so its exercise needs
         # history, not just a file: commit a scratch changelog, mark that
@@ -172,10 +234,17 @@ jobs:
   # override; no ref carrying docs/VENDORED.txt exists to fetch until this
   # lands, and the exercised bytes should be THIS PR's anyway).
   docs-sync-exercise:
+    needs: tested-tree
+    if: ${{ !cancelled() && needs.tested-tree.outputs.duplicate != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          path: ceremony-src
+      # The tree this job tested, recorded for the merge to compare (#645).
+      - uses: ./ceremony-src/actions/tested-tree
+        with:
+          record: "true"
           path: ceremony-src
       - name: Construct a fixture consumer at the workspace root
         # The pin ref is scratch — --source overrides the fetch, but the

@@ -10,7 +10,7 @@
 
 conf_setting_line() { # $1 = one conf line → 0 when it is a setting line
   case "$1" in
-    version_file=* | maintainer=* | maintainer_merge=* | maintainer_merge_release=* | driver=* | planning=* | auto_merge=* | auto_merge_release=*) return 0 ;;
+    version_file=* | maintainer=* | maintainer_merge=* | maintainer_merge_release=* | driver=* | planning=* | auto_merge=* | auto_merge_release=* | ci=*) return 0 ;;
   esac
   return 1
 }

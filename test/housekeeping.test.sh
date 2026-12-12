@@ -25,11 +25,40 @@ stub >"$TMP/stub.yml"
 check "the guide publishes the housekeeping stub" 0 "name: housekeeping" cat "$TMP/stub.yml"
 check "the stub's first line is its category" 0 "# category: housekeeping" head -n 1 "$TMP/stub.yml"
 
+# CI on ready (#645): the guide's overlay for a ci=ready repository — one
+# trigger for the caller's on:, one job for its jobs: — each the yaml block
+# after its lead-in line. This repository runs ci=ready, so its dogfood is the
+# stub with the overlay applied.
+overlay() { # $1 = the lead-in line, as a regex
+  awk -v lead="$1" '$0 ~ lead { armed = 1; next }
+       armed && /^```yaml$/ { inblock = 1; next }
+       inblock && /^```$/ { exit }
+       inblock' "$GUIDE"
+}
+# shellcheck disable=SC2016 # backticks are literal Markdown, matched as text
+overlay '^its `on:`, naming every covered workflow by its `name:`:$' >"$TMP/on-overlay.yml"
+# shellcheck disable=SC2016 # backticks are literal Markdown, matched as text
+overlay '^and the job to its `jobs:`:$' >"$TMP/job-overlay.yml"
+check "the guide publishes the ci=ready trigger overlay" 0 "  workflow_run:" cat "$TMP/on-overlay.yml"
+check "the guide publishes the ci=ready job overlay" 0 "  ready-gate:" cat "$TMP/job-overlay.yml"
+with_overlay() { # the stub with the trigger at the end of on: and the job at the end
+  awk -v on="$TMP/on-overlay.yml" '
+    /^permissions: \{\}$/ && !done { while ((getline l < on) > 0) print l; done = 1 }
+    { print }' "$1"
+  cat "$TMP/job-overlay.yml"
+}
+with_overlay "$TMP/stub.yml" >"$TMP/stub-ready.yml"
+
 # The dogfood is the stub with exactly three deviations: every reusable call
 # is local and unpinned, the sweep it dispatches is its own filename, and the
 # guards run their actions from the base branch's checkout. Comments are free.
 as_dogfood() {
   awk '
+    /^      - uses: heavy-duty\/ceremony\/actions\/ready-gate@<pinned-tag>$/ {
+      print "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0"
+      print "      - uses: ./actions/ready-gate"
+      next
+    }
     /^      - uses: heavy-duty\/ceremony\/actions\/refs-not-closing@<pinned-tag>$/ {
       print "      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0"
       print "      - uses: ./actions/refs-not-closing"
@@ -47,10 +76,10 @@ as_dogfood() {
   ' "$1"
 }
 uncommented() { grep -vE '^[[:space:]]*#' "$1" | sed 's/[[:space:]]#.*$//'; }
-as_dogfood "$TMP/stub.yml" >"$TMP/expected.yml"
+as_dogfood "$TMP/stub-ready.yml" >"$TMP/expected.yml"
 uncommented "$TMP/expected.yml" >"$TMP/expected.bare"
 uncommented "$SELF" >"$TMP/self.bare"
-check "self-housekeeping.yml is the stub but for the dogfood deviations" 0 "" \
+check "self-housekeeping.yml is the stub with the ci=ready overlay, but for the dogfood deviations" 0 "" \
   diff -u "$TMP/expected.bare" "$TMP/self.bare"
 sed 's/review_request_removed, edited/review_request_removed/' "$SELF" >"$TMP/drifted.yml"
 uncommented "$TMP/drifted.yml" >"$TMP/drifted.bare"
@@ -65,8 +94,8 @@ job_ids() { awk '/^jobs:/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/:$/,
 # engine posts in a driver=crew repository.
 check "the stub's job ids are the four files' check-name prefixes, plus release-label" 0 \
   "labels ci-rerun sweep refs-not-closing release-label " job_ids "$TMP/stub.yml"
-check "the dogfood's job ids are the same" 0 \
-  "labels ci-rerun sweep refs-not-closing release-label " job_ids "$SELF"
+check "the dogfood's job ids are the same, plus the ci=ready overlay's" 0 \
+  "labels ci-rerun sweep refs-not-closing release-label ready-gate " job_ids "$SELF"
 
 # The sweep's SELF_WORKFLOW is this file's own name, and the trigger
 # dispatches this file — the two inputs this layout fixes.
@@ -158,6 +187,10 @@ if command -v actionlint >/dev/null 2>&1; then
   sed 's/@<pinned-tag>/@0.7.13/' "$TMP/stub.yml" >"$TMP/lint/.github/workflows/housekeeping.yml"
   # shellcheck disable=SC2016 # the program runs in the nested shell or awk, not here
   check "the stub at a tag passes actionlint" 0 "" \
+    bash -c 'cd "$1" && actionlint .github/workflows/housekeeping.yml' _ "$TMP/lint"
+  sed 's/@<pinned-tag>/@0.8.1/' "$TMP/stub-ready.yml" >"$TMP/lint/.github/workflows/housekeeping.yml"
+  # shellcheck disable=SC2016 # the program runs in the nested shell, not here
+  check "...and so does the stub with the ci=ready overlay" 0 "" \
     bash -c 'cd "$1" && actionlint .github/workflows/housekeeping.yml' _ "$TMP/lint"
 elif [ -n "${CEREMONY_REQUIRE_ACTIONLINT:-}" ]; then
   echo "FAIL: CEREMONY_REQUIRE_ACTIONLINT is set but actionlint is missing"

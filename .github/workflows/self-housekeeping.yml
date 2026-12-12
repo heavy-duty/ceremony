@@ -36,6 +36,12 @@ on:
         type: choice
         options: ["yes", "no"]
         default: "yes"
+  workflow_run:
+    # CI on ready (#645): a red test or guard run on a ready head returns the
+    # pull request to draft. Name every workflow whose first line is
+    # `# category: test` or `# category: guard` and that runs on pull requests.
+    workflows: [CI]
+    types: [completed]
 # Every job names its own grant, so no job holds another's.
 permissions: {}
 # A burst of events on one PR or issue collapses to its newest run of the
@@ -113,3 +119,23 @@ jobs:
       # checks out the base, never the head.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./actions/release-label
+  ready-gate:
+    # CI on ready (#645): a push to a ready pull request, or a red run on its
+    # ready head, returns it to draft. Under ci=push it reads labels.conf and
+    # stops. It reads the event, the pull request and labels.conf through the
+    # API; the dogfood checks out the base branch only, to run the action
+    # from it (consumers check out nothing).
+    if: >-
+      (github.event_name == 'pull_request_target' && github.event.action == 'synchronize' && !github.event.pull_request.draft) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      contains(fromJSON('["failure","timed_out","startup_failure"]'), github.event.workflow_run.conclusion))
+    permissions:
+      contents: read        # labels.conf through the API — never the head
+      pull-requests: write  # convertPullRequestToDraft
+      actions: read         # this run's own creation time: when the push happened
+    runs-on: ubuntu-latest
+    steps:
+      # The implementation under test is the default branch's: neither
+      # pull_request_target nor workflow_run checks out the head.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./actions/ready-gate

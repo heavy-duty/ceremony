@@ -154,6 +154,8 @@ expect "...and plumbs it to the script as POST_MERGE_WORKFLOW" yes \
 # #644 changed the map on purpose: four callers (self-labels, self-ci-rerun,
 # self-labels-sweep and refs-guard) became the one self-housekeeping.yml with
 # the union of their triggers, the refs guard moving to pull_request_target.
+# #645 changed it on purpose too: self-housekeeping.yml gained workflow_run,
+# the ci=ready overlay's red-run trigger, and nothing else did.
 # Pinning the map is also the stronger claim: a file gaining ANY trigger reds,
 # and so does a file losing one.
 #
@@ -180,7 +182,7 @@ labels-sweep.yml: workflow_call
 labels.yml: workflow_call
 release-exercise.yml: workflow_dispatch workflow_call
 release.yml: workflow_call
-self-housekeeping.yml: pull_request_target issues schedule workflow_dispatch
+self-housekeeping.yml: pull_request_target issues schedule workflow_dispatch workflow_run
 self-release.yml: push" \
   "$(workflow_trigger_map)"
 
