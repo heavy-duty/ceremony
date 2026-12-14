@@ -41,7 +41,7 @@ on:
 env:
   # A called workflow arrives without its repository. Keep this literal pin
   # aligned with the ceremony release consumed by callers (issue #9 D3).
-  CEREMONY_SELF_REF: "0.8.1"
+  CEREMONY_SELF_REF: "0.8.2"
 
 jobs:
   service:

@@ -12,6 +12,15 @@ Entries arrive as fragments — one `changelog.d/<issue>.md` per PR, never
 an edit to this file — and the release PR assembles them into the next
 section here (`bin/changelog-assemble`, #112).
 
+## 0.8.2 — 2026-12-14
+
+### Added
+
+- A `set-aside` issue label: a claim the operator set aside stays reserved to its assignee, and the 48 h claim reclaim skips it, as it does `offsite`. Only the fleet's engine sets or clears it; a builder's park stays a comment (#662).
+- The issue sweep reminds the operator of a `set-aside` claim at most once every 7 days, and says once when `set-aside` sits on an issue that is not an assigned claim. Both are comment-only (#662).
+- Clearing `set-aside` is not activity: post a fresh comment on the issue first, then remove the label, or the next sweep can reclaim the claim (#662).
+- A ceremony pin bump that carries `set-aside` does not install it: do the verified bootstrap press in `docs/CONSUMERS.md`. Until then the sweep warns about the missing core label (#662).
+
 ## 0.8.1 — 2026-12-12
 
 ### Added
